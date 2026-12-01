@@ -257,15 +257,14 @@ function UsageResourceGroup({
   return (
     <div className="py-3.5 first:pt-0 last:pb-0">
       {resources.map((resource) => {
-        const email =
-          resource.usage?.status === "ok"
-            ? (resource.usage.accountEmail ?? resource.accountLabel)
-            : resource.accountLabel;
+        const label =
+          resource.accountLabel ??
+          (resource.usage?.status === "ok" ? resource.usage.accountEmail : null);
         const usage = resource.usage ?? undefined;
         return (
           <ProviderUsageBlock
             key={resource.id}
-            accountLabel={email ?? undefined}
+            accountLabel={label ?? undefined}
             config={config}
             usage={usage}
             resetCredits={resource.resetCredits}
