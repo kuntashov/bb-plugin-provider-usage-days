@@ -57,6 +57,12 @@ UI components are vendored locally. Runtime access to BB uses the public
 
 ## Usage sources and display
 
+Set `sharedCursorUsageHosts` to a comma-separated list of machine IDs when
+those machine views use one Cursor account. Put the machine that supplies
+Cursor usage first. Its measurements, refresh status and sign-in guidance are
+shown in the selected machine views with an explicit usage source label.
+Leave the setting empty to display usage independently on each machine.
+
 Shows usage from enabled usage-source plugins in the sidebar. When a location has
 more than one provider, the card opens on an **All** tab that stacks every provider
 tab's accounts, each marked with its provider icon. Accounts that need sign-in

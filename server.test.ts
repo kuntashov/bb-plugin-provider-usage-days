@@ -4,6 +4,7 @@ import {
   makeHostResponse,
 } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server.js";
+import { usageSnapshotSchema } from "./usage-schema.js";
 import { usageListMethod, usageFetchMethod } from "./usage-source-contract.js";
 
 it("lists cheaply, fetches only the selected source/provider, preserves failed measurements, and evicts removed resources", async () => {
@@ -378,5 +379,112 @@ it("collapses known account observations per machine, preserves unknown identiti
     expect(JSON.stringify(snapshot)).not.toContain("81");
   } finally {
     await harness.lifecycle.dispose();
+  }
+});
+
+it("shares one Cursor measurement across configured machine views", async () => {
+  const hostIds = ["host_server", "host_notebook", "host_rdp", "host_office", "host_other"];
+  let sourceStatus: "connected" | "disconnected" = "connected";
+  const rpc = vi.fn(async ({ method, input }) => {
+    if (method === usageListMethod) {
+      return {
+        resources: [
+          ...hostIds.map((hostId) => ({
+            id: "cursor-" + hostId,
+            providerId: "acp-cursor",
+            label: "Cursor",
+            scope: { kind: "host", hostId, hostName: hostId },
+          })),
+          {
+            id: "codex-notebook",
+            providerId: "codex",
+            label: "Codex",
+            scope: { kind: "host", hostId: "host_notebook", hostName: "notebook" },
+          },
+        ],
+      };
+    }
+    return {
+      observedAt: 123,
+      usage: {
+        status: "ok",
+        accountEmail: "shared@example.com",
+        planLabel: input.resourceId === "cursor-host_server" ? "Ultra" : null,
+        windows: [],
+      },
+    };
+  });
+  const host = createFakePluginHost({
+    pluginId: "provider-usage-days",
+    settings: {
+      sharedCursorUsageHosts: "host_server, host_notebook, host_rdp, host_office",
+    },
+    sdk: {
+      system: { config: async () => ({ primaryHostId: "host_server" }) },
+      hosts: {
+        list: async () => hostIds.map((id) => makeHostResponse({
+          id, name: id.slice(5), status: id === "host_server" ? sourceStatus : "connected",
+        })),
+      },
+      providers: {
+        list: async () => [
+          { id: "acp-cursor", displayName: "Cursor", logoUrl: null },
+          { id: "codex", displayName: "Codex", logoUrl: null },
+        ],
+      },
+      plugins: {
+        experimental_discoverRpc: async () => [{
+          pluginId: "provider-acp", displayName: "ACP", method: usageListMethod,
+        }],
+        callRpc: rpc,
+      },
+    },
+  });
+  plugin(host.bb);
+  const request = {
+    force: false,
+    machineIds: ["host_notebook", "host_rdp"],
+    providerIds: ["acp-cursor", "codex"],
+    maxAgeMs: 60_000,
+  };
+  const fetched = () => rpc.mock.calls
+    .filter(([args]) => args.method === usageFetchMethod)
+    .map(([args]) => args.input.resourceId);
+  try {
+    const result = await host.harness.behavior.callRpc("getUsage", request);
+    expect(fetched()).toEqual(["cursor-host_server", "codex-notebook"]);
+    const cursor = {
+      providerId: "acp-cursor",
+      id: "provider-acp:cursor-host_server",
+      accountLabel: "Usage source: server",
+      usage: { status: "ok", planLabel: "Ultra" },
+    };
+    expect(result).toMatchObject({
+      machines: [
+        { id: "host_server", providers: [cursor] },
+        { id: "host_notebook", providers: [cursor, { providerId: "codex", usage: { status: "ok" } }] },
+        { id: "host_rdp", providers: [cursor] },
+        { id: "host_office", providers: [cursor] },
+        { id: "host_other", providers: [{ providerId: "acp-cursor", accountLabel: null, usage: null }] },
+      ],
+    });
+
+    rpc.mockClear();
+    sourceStatus = "disconnected";
+    const stale = await host.harness.behavior.callRpc("getUsage", {
+      ...request, force: true, providerIds: ["acp-cursor"],
+    });
+    expect(fetched()).toEqual([]);
+    const rdp = usageSnapshotSchema.parse(stale).machines.find(
+      (machine) => machine.id === "host_rdp",
+    );
+    expect(rdp).toMatchObject({
+      displayName: "rdp",
+      status: "connected",
+      providers: [cursor],
+      error: "The shared Cursor usage source is unavailable.",
+    });
+  } finally {
+    await host.harness.lifecycle.dispose();
   }
 });

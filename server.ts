@@ -169,6 +169,15 @@ function resourceProvider(
 
 export default function providerUsagePlugin(bb: BbPluginApi): void {
   registerNaparnikSource(bb);
+  const settings = bb.settings.define({
+    sharedCursorUsageHosts: {
+      type: "string",
+      label: "Shared Cursor usage machines",
+      description:
+        "Comma-separated machine IDs for one Cursor account, with the usage source first. Leave empty for per-machine usage.",
+      default: "",
+    },
+  });
   const inventories = new Map<string, SourceResult>();
   const measurements = new Map<
     string,
@@ -219,7 +228,7 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
   };
   const readUsage = async (request: UsageRequest): Promise<UsageSnapshot> => {
     const hostId = request.machineIds?.find((id) => !id.startsWith("source:"));
-    const [hosts, sources, providers, config] = await Promise.all([
+    const [hosts, sources, providers, config, preferences] = await Promise.all([
       bb.sdk.hosts
         .list()
         .then((hosts) => hosts.filter((host) => host.type !== "ephemeral")),
@@ -232,6 +241,7 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         )
         .catch(() => []),
       bb.sdk.system.config().catch(() => null),
+      settings.get(),
     ]);
     hosts.sort(
       (a, b) =>
@@ -280,28 +290,48 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         measurements.delete(key);
         failures.delete(key);
       }
-    const selected = [...inventories.values()].flatMap((source) =>
-      source.resources
-        .filter((resource) => {
-          const machineId =
-            resource.scope.kind === "shared"
-              ? `source:${source.pluginId}`
-              : resource.scope.hostId;
-          return (
-            request.providerIds.includes(resource.providerId) &&
-            (request.machineIds === null ||
-              request.machineIds.includes(machineId)) &&
-            (resource.scope.kind === "shared" ||
-              hosts.some(
-                (host) =>
-                  resource.scope.kind === "host" &&
-                  host.id === resource.scope.hostId &&
-                  host.status === "connected",
-              ))
-          );
-        })
-        .map((resource) => ({ source, resource })),
+    const cursorHosts = [
+      ...new Set(
+        preferences.sharedCursorUsageHosts
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const cursorSourceId = cursorHosts[0];
+    const cursorSource = hosts.find((host) => host.id === cursorSourceId);
+    const candidates = [...inventories.values()].flatMap((source) =>
+      source.resources.map((resource) => {
+        const machineId =
+          resource.scope.kind === "shared"
+            ? `source:${source.pluginId}`
+            : resource.scope.hostId;
+        const sharedCursor =
+          source.pluginId === "provider-acp" &&
+          resource.providerId === "acp-cursor" &&
+          resource.scope.kind === "host" &&
+          cursorHosts.includes(machineId);
+        const machineIds = !sharedCursor
+          ? [machineId]
+          : machineId === cursorSourceId
+            ? cursorHosts
+            : [];
+        return { source, resource, machineIds, sharedCursor };
+      }),
     );
+    const selected = candidates.filter(({ resource, machineIds }) => {
+      const scope = resource.scope;
+      return (
+        request.providerIds.includes(resource.providerId) &&
+        machineIds.some(
+          (id) => request.machineIds === null || request.machineIds.includes(id),
+        ) &&
+        (scope.kind === "shared" ||
+          hosts.some(
+            (host) => host.id === scope.hostId && host.status === "connected",
+          ))
+      );
+    });
     for (let offset = 0; offset < selected.length; offset += 3) {
       await Promise.all(
         selected.slice(offset, offset + 3).map(async ({ source, resource }) => {
@@ -329,11 +359,6 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
       providers: [],
       error: null,
     }));
-    const candidates: Array<{
-      source: SourceResult;
-      resource: UsageResourceList["resources"][number];
-      machineId: string;
-    }> = [];
     for (const source of inventories.values()) {
       const hasShared =
         source.label !== null ||
@@ -350,17 +375,16 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
           providers: [],
           error: source.error,
         });
-      for (const resource of source.resources) {
-        const machineId =
-          resource.scope.kind === "shared"
-            ? `source:${source.pluginId}`
-            : resource.scope.hostId;
-        candidates.push({ source, resource, machineId });
-      }
     }
+    const sharedCursorAvailable =
+      cursorSource?.status === "connected" &&
+      candidates.some(({ sharedCursor, machineIds }) => sharedCursor && machineIds.length > 0);
     for (const machine of machines) {
+      if (cursorHosts.includes(machine.id) && !sharedCursorAvailable) {
+        machine.error = "The shared Cursor usage source is unavailable.";
+      }
       const visible = selectUsageResources(
-        candidates.filter((candidate) => candidate.machineId === machine.id),
+        candidates.filter((candidate) => candidate.machineIds.includes(machine.id)),
         ({ source, resource }) => ({
           ...resource,
           accountKey: measurements.has(keyOf(source.pluginId, resource.id))
@@ -369,12 +393,22 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
             : resource.accountKey,
         }),
       );
-      for (const { source, resource } of visible) {
+      for (const { source, resource, sharedCursor } of visible) {
         const key = keyOf(source.pluginId, resource.id);
         const cached = measurements.get(key);
-        machine.providers.push(
-          resourceProvider(resource, cached?.value, source.pluginId, providers),
+        const provider = resourceProvider(
+          resource,
+          cached?.value,
+          source.pluginId,
+          providers,
         );
+        if (sharedCursor) {
+          const sourceName = cursorSource?.name ?? cursorSourceId;
+          provider.accountLabel = `Usage source: ${sourceName}`;
+          provider.signInHint = `Sign in to Cursor on ${sourceName}, then reload usage.`;
+          provider.expiredHint = `Cursor sign-in on ${sourceName} expired. Sign in there, then reload usage.`;
+        }
+        machine.providers.push(provider);
         if (source.error !== null || failures.has(key))
           machine.error = "Some usage could not be refreshed.";
       }
