@@ -133,7 +133,7 @@ describe("provider usage footer disclosure", () => {
                           {
                             label: "Plan usage",
                             usedPercent: 82,
-                            resetsAt: "2026-09-02T18:42:00.000Z",
+                            resetsAt: new Date(Date.now() + 60 * 60_000).toISOString(),
                             cost: null,
                           },
                         ],
