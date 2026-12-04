@@ -59,6 +59,7 @@ function threadOnMachine(
     createdAt: 1,
     updatedAt: 1,
     lastReadAt: 1,
+    experimental_statusChangedAt: 0,
     latestAttentionAt: 1,
   };
 }

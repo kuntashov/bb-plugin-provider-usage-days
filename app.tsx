@@ -376,10 +376,12 @@ function AccountUsage({
   const title = account.accountLabel ?? email ?? account.displayName;
   const plan = usage?.status === "ok" ? usage.planLabel : null;
   const windows = usage?.status === "ok"
-    ? usage.windows.filter((window) => window.resetsAt === null || window.resetsAt > Date.now())
+    ? usage.windows.filter((window) => window.resetsAt === null || !(Date.parse(window.resetsAt) <= Date.now()))
     : [];
   const message =
-    usage === null && loading
+    usage?.status === "ok" && usage.windows.length > 0 && windows.length === 0
+      ? "Limits have reset since the last update."
+      : usage === null && loading
       ? usageFeedbackMessages.loading
       : usage === null && unavailable
         ? usageFeedbackMessages.unavailable
