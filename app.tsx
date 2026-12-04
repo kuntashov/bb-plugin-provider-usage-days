@@ -375,6 +375,9 @@ function AccountUsage({
   const email = usage?.status === "ok" ? usage.accountEmail : null;
   const title = account.accountLabel ?? email ?? account.displayName;
   const plan = usage?.status === "ok" ? usage.planLabel : null;
+  const windows = usage?.status === "ok"
+    ? usage.windows.filter((window) => window.resetsAt === null || window.resetsAt > Date.now())
+    : [];
   const message =
     usage === null && loading
       ? usageFeedbackMessages.loading
@@ -390,7 +393,7 @@ function AccountUsage({
         {showProvider ? (
           <ProviderIcon
             providerKind="agent"
-            provider={account}
+            provider={{ ...account, id: account.providerId }}
             fallback="Bot"
             className="size-3 shrink-0"
           />
@@ -415,12 +418,17 @@ function AccountUsage({
           {email}
         </p>
       ) : null}
+      {account.refreshError ? (
+        <p className="col-span-full text-2xs text-subtle-foreground">
+          {account.refreshError}{windows.length > 0 ? " Showing last update." : ""}
+        </p>
+      ) : null}
       {message !== null ? (
         <p className="col-span-full text-2xs text-subtle-foreground">
           {message}
         </p>
       ) : usage?.status === "ok" ? (
-        usage.windows.map((window) => (
+        windows.map((window) => (
           <UsageWindow
             key={window.label}
             window={window}

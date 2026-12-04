@@ -372,9 +372,9 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
       for (const { source, resource } of visible) {
         const key = keyOf(source.pluginId, resource.id);
         const cached = measurements.get(key);
-        machine.providers.push(
-          resourceProvider(resource, cached?.value, source.pluginId, providers),
-        );
+        const provider = resourceProvider(resource, cached?.value, source.pluginId, providers);
+        if (failures.has(key)) provider.refreshError = "Usage could not be refreshed.";
+        machine.providers.push(provider);
         if (source.error !== null || failures.has(key))
           machine.error = "Some usage could not be refreshed.";
       }
