@@ -21,16 +21,31 @@ Codex regular resets and optional additional reset credits are shown in Moscow
 time. The sidebar can reuse the bundled Provider Usage display's machine selection
 when it has no saved selection of its own.
 
+### Additional Codex resets
+
+The plugin uses the built-in Codex provider's reset credits whenever supplied.
+Otherwise, after a successful local Codex quota measurement, the visible card
+or settings page loads resets separately. The worker on that machine reads
+`auth.json` from `CODEX_HOME` or `~/.codex`. It matches the ChatGPT workspace
+and member email against the measurement and uses the same unexpired access
+token for a GET to `https://chatgpt.com/backend-api/wham/rate-limit-reset-credits`.
+This internal endpoint can change. Redirects are disabled. The token stays on
+the machine except for that request to ChatGPT. The plugin never refreshes
+credentials or consumes resets.
+
+Shared pools, unsupported logins and unverifiable identities skip the lookup.
+A failed request shows a reset-specific warning while ordinary quota remains
+visible. A confirmed zero is shown as zero.
+
 ## Install
 
-Requires BB Plugin SDK 0.6.104 or newer within major version 0.
+Requires BB 0.52.0 or newer and Plugin SDK 0.6.255 or newer in the 0.6 series.
 
 ```sh
 bb plugin install git:https://github.com/kuntashov/bb-plugin-provider-usage-days.git@main
 ```
 
-For this private repository, the BB server needs GitHub access. To build from an
-already authenticated local checkout:
+To build and install from a local checkout:
 
 ```sh
 npm ci
@@ -100,6 +115,8 @@ pay-as-you-go spending are not included.
 On BB 0.52, the bundled ACP provider reports Grok Build usage for each machine
 where the Grok CLI is installed and signed in. The plugin uses its monthly plan
 percentage and reset time. Separate pay-as-you-go spending uses a plain bar.
+When the provider returns no quota windows, check the Grok usage source in BB.
+The plugin displays the windows supplied by that source.
 Legacy ACP Cursor entries are excluded from usage collection. The plugin does
 not access Cursor credentials.
 

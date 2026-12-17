@@ -35,6 +35,7 @@ const iconTintSchema = z.strictObject({
 });
 
 export const usageProviderSchema = z.strictObject({
+  resetRequestId: z.optional(nonemptyStringSchema),
   resetCredits: z.optional(
     z.nullable(
       z.discriminatedUnion("status", [

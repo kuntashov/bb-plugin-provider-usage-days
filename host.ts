@@ -3,7 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { z } from "zod";
-import { naparnikHostContract } from "./naparnik-contract.js";
+import { usageHostContract } from "./naparnik-contract.js";
+import { readCodexCredits } from "./codex-credits.js";
 import type { UsageMeasurement } from "./usage-source-contract.js";
 
 const profile = join(homedir(), ".naparnik-relay", "connection.json");
@@ -107,8 +108,9 @@ export async function readRelayUsage(
 }
 
 export default experimental_defineHostEntry({
-  contract: naparnikHostContract,
+  contract: usageHostContract,
   handlers: {
+    readCodexCredits: (input, context) => readCodexCredits(input, context.signal),
     async hasRelayProfile() {
       try {
         return (await stat(profile)).isFile();

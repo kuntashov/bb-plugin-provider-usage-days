@@ -101,6 +101,7 @@ interface ProviderUsageBlockProps {
   config: ProviderConfig;
   usage: ProviderUsage | undefined;
   resetCredits?: UsageProvider["resetCredits"];
+  resetRequestId?: string;
   isLoading: boolean;
   isError: boolean;
 }
@@ -176,6 +177,7 @@ function ProviderUsageBlock({
   config,
   usage,
   resetCredits,
+  resetRequestId,
   isLoading,
   isError,
 }: ProviderUsageBlockProps) {
@@ -237,7 +239,7 @@ function ProviderUsageBlock({
         </div>
       ) : null}
       {usage?.status === "ok" && config.providerId === "codex" ? (
-        <CodexResetCredits value={resetCredits} layout="detail" />
+        <CodexResetCredits value={resetCredits} requestId={resetRequestId} layout="detail" />
       ) : null}
     </section>
   );
@@ -269,6 +271,7 @@ function UsageResourceGroup({
             config={config}
             usage={usage}
             resetCredits={resource.resetCredits}
+            resetRequestId={resource.resetRequestId}
             isLoading={isLoading}
             isError={isError && usage === undefined}
           />

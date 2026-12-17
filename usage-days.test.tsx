@@ -37,8 +37,10 @@ describe("day-equivalent usage", () => {
     expect(meter.children).toHaveLength(count);
     expect(meter.getAttribute("aria-valuenow")).toBe(String(days));
     expect(meter.getAttribute("aria-valuemax")).toBe(String(count));
+    expect(view.queryByText(/days left/)).toBeNull();
     const budgetUsed = `${days.toLocaleString(undefined)} / ${count} days used`;
     expect(meter.getAttribute("aria-valuetext")).toBe(budgetUsed);
+    expect(meter.getAttribute("title")).not.toContain("days left");
     expect(meter.getAttribute("title")).toContain(budgetUsed);
     const filled = Array.from(meter.children).map((segment) =>
       segment.firstElementChild?.getAttribute("style"),
@@ -60,6 +62,7 @@ describe("day-equivalent usage", () => {
       expect(meter.getAttribute("aria-valuenow")).toBe(
         percent <= 0 ? "0" : "7",
       );
+      expect(view.queryByText(/days left/)).toBeNull();
       for (const segment of meter.children) {
         expect(segment.firstElementChild?.getAttribute("style")).toBe(
           percent <= 0 ? "width: 0%;" : "width: 100%;",
@@ -114,7 +117,7 @@ describe("day-equivalent usage", () => {
       const view = renderDays("codex", "Weekly limit", 90, resetsAt);
       const meter = view.getByRole("meter");
       expect(meter.querySelector("[data-period-day]")).toBeNull();
-      expect(meter.getAttribute("aria-valuetext")).toBe("6.3 / 7 days used");
+      expect(meter.getAttribute("aria-valuetext")).toBe(`${(6.3).toLocaleString()} / 7 days used`);
     },
   );
 

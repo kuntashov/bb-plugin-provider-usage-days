@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
-  naparnikHostContract,
+  usageHostContract,
   naparnikId,
   naparnikName,
 } from "./naparnik-contract.js";
@@ -11,7 +11,7 @@ import {
 } from "./usage-source-contract.js";
 
 export function registerNaparnikSource(bb: BbPluginApi) {
-  const host = bb.hosts.experimental_client({ contract: naparnikHostContract });
+  const host = bb.hosts.experimental_client({ contract: usageHostContract });
   const known = new Set<string>();
   bb.rpc.register(
     usageSourceRpcContract,
@@ -68,4 +68,5 @@ export function registerNaparnikSource(bb: BbPluginApi) {
     },
     { experimental_discoverable: true },
   );
+  return host;
 }

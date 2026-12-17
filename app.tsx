@@ -439,7 +439,7 @@ function AccountUsage({
         ))
       ) : null}
       {usage?.status === "ok" && account.providerId === "codex" ? (
-        <CodexResetCredits value={account.resetCredits} layout="compact" />
+        <CodexResetCredits value={account.resetCredits} requestId={account.resetRequestId} layout="compact" />
       ) : null}
     </section>
   );

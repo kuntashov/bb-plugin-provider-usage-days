@@ -1,7 +1,23 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodexResetCredits, formatCodexReset } from "./reset-credits.js";
+
+const rpc = vi.hoisted(() => ({ call: vi.fn() }));
+vi.mock("@get-bb/plugin-sdk/app", () => ({ useRpc: () => rpc }));
+
+it.each(["compact", "detail"] as const)("isolates async reset results in %s view", async (layout) => {
+  let finish!: (value: unknown) => void;
+  rpc.call.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const view = render(<CodexResetCredits layout={layout} requestId="old" value={null} />);
+  expect(view.container.textContent).toBe("");
+  rpc.call.mockResolvedValueOnce({ status: "ok", availableCount: 0, credits: [] });
+  view.rerender(<CodexResetCredits layout={layout} requestId="new" value={null} />);
+  await view.findByText("0 resets");
+  await act(async () => finish({ status: "ok", availableCount: 3, credits: [] }));
+  expect(view.container.textContent).toBe("0 resets");
+  expect(rpc.call).toHaveBeenLastCalledWith("getResetCredits", { requestId: "new" });
+});
 
 const credits = {
   status: "ok" as const,

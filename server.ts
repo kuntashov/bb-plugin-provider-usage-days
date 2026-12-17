@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { registerNaparnikSource } from "./naparnik-source.js";
 import { naparnikId, naparnikName } from "./naparnik-contract.js";
 import {
@@ -17,6 +18,7 @@ import {
 import {
   usageListMethod,
   usageFetchMethod,
+  resetCreditsSchema,
   type UsageResourceList,
   type UsageMeasurement,
   usageSourceRpcContract,
@@ -34,6 +36,10 @@ const TINT_COLOR_PATTERN =
   /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\([-+.%\w\s,/]*\)|[a-z]{3,20})$/iu;
 
 export const providerUsageRpcContract = defineRpcContract({
+  getResetCredits: {
+    input: z.strictObject({ requestId: z.string().check(z.minLength(1)) }),
+    output: resetCreditsSchema.nullable(),
+  },
   getUsage: {
     input: z.strictObject({
       force: z.boolean(),
@@ -168,11 +174,18 @@ function resourceProvider(
 }
 
 export default function providerUsagePlugin(bb: BbPluginApi): void {
-  registerNaparnikSource(bb);
+  const host = registerNaparnikSource(bb);
   const inventories = new Map<string, SourceResult>();
+  type ResetRequest = {
+    id: string;
+    hostId: string;
+    accountKey: string;
+    accountEmail: string;
+    result?: Promise<NonNullable<UsageMeasurement["resetCredits"]> | null>;
+  };
   const measurements = new Map<
     string,
-    { value: UsageMeasurement; loadedAt: number }
+    { value: UsageMeasurement; loadedAt: number; reset?: ResetRequest }
   >();
   const failures = new Set<string>();
   const pending = new Map<
@@ -183,15 +196,16 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
     JSON.stringify([pluginId, resourceId]);
   const fetchResource = async (
     pluginId: string,
-    resourceId: string,
+    resource: SourceResult["resources"][number],
     force: boolean,
   ): Promise<UsageMeasurement> => {
+    const resourceId = resource.id;
     const key = keyOf(pluginId, resourceId);
     const running = pending.get(key);
     if (running) {
       if (!force || running.force) return running.promise;
       await running.promise.catch(() => undefined);
-      return fetchResource(pluginId, resourceId, force);
+      return fetchResource(pluginId, resource, force);
     }
     const promise = bb.sdk.plugins
       .callRpc({
@@ -209,7 +223,17 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
             measurements.get(key)?.value.usage.status === "ok")
         )
           throw new Error("Usage could not be refreshed.");
-        measurements.set(key, { value, loadedAt: Date.now() });
+        const reset = pluginId === "provider-codex" &&
+          resource.providerId === "codex" && resource.scope.kind === "host" &&
+          value.usage.status === "ok" && value.resetCredits == null &&
+          value.accountKey?.startsWith("openai:chatgpt:") && value.usage.accountEmail &&
+          (!resource.accountKey || resource.accountKey === value.accountKey)
+          ? {
+              id: randomUUID(), hostId: resource.scope.hostId,
+              accountKey: value.accountKey, accountEmail: value.usage.accountEmail,
+            }
+          : undefined;
+        measurements.set(key, { value, loadedAt: Date.now(), reset });
         failures.delete(key);
         return value;
       })
@@ -276,11 +300,19 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         }),
       );
     }
-    const keys = new Set(
-      [...inventories.values()].flatMap((source) =>
-        source.resources.map((resource) => keyOf(source.pluginId, resource.id)),
-      ),
-    );
+    const keys = new Set<string>();
+    for (const source of inventories.values()) {
+      for (const resource of source.resources) {
+        const key = keyOf(source.pluginId, resource.id);
+        keys.add(key);
+        const cached = measurements.get(key);
+        if (source.pluginId === "provider-codex" && cached && resource.accountKey &&
+            resource.accountKey !== cached.value.accountKey) {
+          measurements.delete(key);
+          failures.delete(key);
+        }
+      }
+    }
     for (const key of measurements.keys())
       if (!keys.has(key)) {
         measurements.delete(key);
@@ -321,7 +353,7 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
           )
             return;
           try {
-            await fetchResource(source.pluginId, resource.id, request.force);
+            await fetchResource(source.pluginId, resource, request.force);
           } catch {
             failures.add(key);
           }
@@ -379,6 +411,9 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         const key = keyOf(source.pluginId, resource.id);
         const cached = measurements.get(key);
         const provider = resourceProvider(resource, cached?.value, source.pluginId, providers);
+        if (cached?.reset && !failures.has(key) && resource.scope.kind === "host" &&
+            resource.scope.hostId === cached.reset.hostId && machine.status === "connected")
+          provider.resetRequestId = cached.reset.id;
         if (failures.has(key)) provider.refreshError = "Usage could not be refreshed.";
         machine.providers.push(provider);
         if (source.error !== null || failures.has(key))
@@ -396,7 +431,23 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
       );
     return { machines };
   };
-  bb.rpc.register(providerUsageRpcContract, { getUsage: readUsage });
+  bb.rpc.register(providerUsageRpcContract, {
+    getUsage: readUsage,
+    async getResetCredits({ requestId }) {
+      // Only a current provider measurement can select a host and account.
+      for (const [key, entry] of measurements) {
+        const reset = entry.reset;
+        if (!reset || reset.id !== requestId || failures.has(key)) continue;
+        const { hostId, accountKey, accountEmail } = reset;
+        reset.result ??= host.call(
+          "readCodexCredits", { accountKey, accountEmail }, { hostId, timeoutMs: 12_000 },
+        ).catch(() => ({ status: "error" as const, message: "Could not refresh reset credits." }));
+        const result = await reset.result;
+        return measurements.get(key) === entry && !failures.has(key) ? result : null;
+      }
+      return null;
+    },
+  });
   const markDirty = () => {
     for (const value of measurements.values()) value.loadedAt = 0;
   };

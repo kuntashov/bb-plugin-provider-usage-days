@@ -1,4 +1,6 @@
 import type { UsageProvider } from "./usage-schema.js";
+import type { providerUsageRpcContract } from "./server.js";
+import { useRpc } from "@get-bb/plugin-sdk/app";
 import { Fragment, useEffect, useState } from "react";
 
 type ResetCredits = NonNullable<UsageProvider["resetCredits"]>;
@@ -131,11 +133,41 @@ function CompactResetLine({
   );
 }
 
+function LocalResetCredits({ requestId, layout }: {
+  requestId: string;
+  layout: "compact" | "detail";
+}) {
+  const rpc = useRpc<typeof providerUsageRpcContract>();
+  const [value, setValue] = useState<ResetCredits | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    void rpc.call("getResetCredits", { requestId }).then(
+      (result) => { if (!disposed) setValue(result); },
+      () => {
+        if (!disposed) setValue({ status: "error", message: "Could not refresh reset credits." });
+      },
+    );
+    return () => { disposed = true; };
+  }, [rpc, requestId]);
+  return value && <CodexResetCredits value={value} layout={layout} />;
+}
+
 export function CodexResetCredits({
   value,
+  requestId,
   layout,
 }: {
   value: UsageProvider["resetCredits"];
+  requestId?: string;
+  layout: "compact" | "detail";
+}) {
+  if (value == null)
+    return requestId ? <LocalResetCredits key={requestId} requestId={requestId} layout={layout} /> : null;
+  return <ResetList value={value} layout={layout} />;
+}
+
+function ResetList({ value, layout }: {
+  value: ResetCredits;
   layout: "compact" | "detail";
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -143,7 +175,6 @@ export function CodexResetCredits({
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
-  if (value == null) return null;
   const className =
     layout === "compact"
       ? "col-span-full text-2xs text-subtle-foreground"
