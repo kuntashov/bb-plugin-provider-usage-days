@@ -381,7 +381,8 @@ it("collapses known account observations per machine, preserves unknown identiti
   }
 });
 
-it("reads the official Grok Build quota without polling legacy Cursor agents", async () => {
+it.each(["Ultra", "Pro"])("reads Grok %s without polling legacy Cursor agents", async (planLabel) => {
+  const local = vi.fn(async () => ({ grok: 55.91, other: 11.03 }));
   const scope = { kind: "host", hostId: "linux", hostName: "Linux" };
   const resources = ["acp-grok", "acp-cursor", "acp-cursor-custom"].map(
     (id) => ({ id, providerId: id, label: id, scope }),
@@ -389,6 +390,7 @@ it("reads the official Grok Build quota without polling legacy Cursor agents", a
   const reads: string[] = [];
   const host = createFakePluginHost({
     pluginId: "provider-usage-days",
+    experimental_callHostRpc: local,
     sdk: {
       system: { config: async () => ({ primaryHostId: null }) },
       hosts: { list: async () => [makeHostResponse({ id: "linux", status: "connected" })] },
@@ -408,7 +410,7 @@ it("reads the official Grok Build quota without polling legacy Cursor agents", a
             usage: {
               status: "ok",
               accountEmail: "user@example.org",
-              planLabel: "Ultra",
+              planLabel,
               windows: [{
                 id: "0:Monthly usage", kind: "custom", label: "Monthly usage",
                 usedPercent: 5, resetsAt: "2027-01-02T15:10:52Z", cost: null, model: null,
@@ -421,16 +423,31 @@ it("reads the official Grok Build quota without polling legacy Cursor agents", a
   });
   try {
     plugin(host.bb);
-    const result = await host.harness.behavior.callRpc("getUsage", {
+    const refresh = () => host.harness.behavior.callRpc("getUsage", {
       machineIds: null, providerIds: resources.map((r) => r.id), maxAgeMs: 0, force: true,
     });
+    const result = await refresh();
+    const windows = planLabel === "Ultra" ? [
+      { label: "Grok Models", usedPercent: 56, resetsAt: "2027-01-02T15:10:52Z" },
+      { label: "Other Models", usedPercent: 11, resetsAt: "2027-01-02T15:10:52Z" },
+    ] : [{ label: "Monthly usage", usedPercent: 5 }];
     expect(reads).toEqual(["acp-grok"]);
     expect(result).toMatchObject({
       machines: [{ providers: [{
         providerId: "acp-grok", displayName: "Grok Build", logoUrl: "/grok.svg",
-        usage: { status: "ok", windows: [{ label: "Monthly usage", usedPercent: 5 }] },
+        usage: { status: "ok", windows },
       }] }],
     });
+    if (planLabel === "Ultra") {
+      expect(local).toHaveBeenCalledWith(expect.objectContaining({
+        hostId: "linux", method: "readGrokUsage",
+        input: { accountEmail: "user@example.org", resetsAt: "2027-01-02T15:10:52Z" },
+      }));
+      local.mockRejectedValueOnce(new Error("offline"));
+      expect(await refresh()).toMatchObject({
+        machines: [{ providers: [{ usage: { windows }, refreshError: expect.any(String) }] }],
+      });
+    } else expect(local).not.toHaveBeenCalled();
   } finally {
     await host.harness.lifecycle.dispose();
   }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { z } from "zod";
 import { usageHostContract } from "./naparnik-contract.js";
+import { readGrokUsage } from "./grok-usage.js";
 import { readCodexCredits } from "./codex-credits.js";
 import type { UsageMeasurement } from "./usage-source-contract.js";
 
@@ -110,6 +111,7 @@ export async function readRelayUsage(
 export default experimental_defineHostEntry({
   contract: usageHostContract,
   handlers: {
+    readGrokUsage: (input, context) => readGrokUsage(input, context.signal),
     readCodexCredits: (input, context) => readCodexCredits(input, context.signal),
     async hasRelayProfile() {
       try {

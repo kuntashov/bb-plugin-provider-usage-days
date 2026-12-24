@@ -31,6 +31,8 @@ describe("day-equivalent usage", () => {
     ["codex", "Weekly limit", 7, 3.5],
     ["codex", "Weekly · Spark", 7, 3.5],
     ["acp-grok", "Monthly usage", 30, 15],
+    ["acp-grok", "Grok Models", 30, 15],
+    ["acp-grok", "Other Models", 30, 15],
   ])("converts %s %s consumption to days", (providerId, label, count, days) => {
     const view = renderDays(providerId, label, 50);
     const meter = view.getByRole("meter");

@@ -11,7 +11,7 @@ function usedQuotaDays(usedPercent: number, days: number): number {
 
 export function usageWindowDays(providerId: string, label: string): number | null {
   if (providerId === "codex" && /^Weekly\b/u.test(label)) return 7;
-  if (providerId === "acp-grok" && label === "Monthly usage") return 30;
+  if (providerId === "acp-grok" && ["Monthly usage", "Grok Models", "Other Models"].includes(label)) return 30;
   return null;
 }
 

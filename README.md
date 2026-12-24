@@ -113,12 +113,18 @@ windows come from Go's usage API. Other providers used through OpenCode and Zen
 pay-as-you-go spending are not included.
 
 On BB 0.52, the bundled ACP provider reports Grok Build usage for each machine
-where the Grok CLI is installed and signed in. The plugin uses its monthly plan
-percentage and reset time. Separate pay-as-you-go spending uses a plain bar.
-When the provider returns no quota windows, check the Grok usage source in BB.
-The plugin displays the windows supplied by that source.
-Legacy ACP Cursor entries are excluded from usage collection. The plugin does
-not access Cursor credentials.
+where the Grok CLI is installed and signed in. For monthly Ultra, the plugin
+replaces the aggregate percentage with two 30-segment meters, Grok Models and
+Other Models. The host reads the single Cursor-issued profile in Grok CLI's
+`auth.json` under `GROK_HOME` (default `~/.grok`) and sends the session cookie
+only to `https://cursor.com/api/usage-summary`. It checks the profile email
+when present and requires the billing cycle end to match the ACP reset time.
+Only the two percentages return to BB from this request. The endpoint is
+unofficial. If it fails, BB marks the refresh as failed and retains the last
+successful reading when available.
+
+Other plans keep the ACP usage windows. Separate pay-as-you-go spending uses
+a plain bar. Legacy ACP Cursor agents are excluded from usage collection.
 
 On machines with the standard Naparnik Relay profile (`~/.naparnik-relay/connection.json`),
 **1С:Напарник** shows the account's five-hour and weekly budget independently

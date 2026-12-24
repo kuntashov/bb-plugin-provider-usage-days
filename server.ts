@@ -215,8 +215,27 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         outputSchema: usageSourceRpcContract[usageFetchMethod].output,
         signal: AbortSignal.timeout(45_000),
       })
-      .then((raw) => {
+      .then(async (raw) => {
         const value = normalizeUsageMeasurement(raw);
+        const { usage } = value;
+        if (
+          pluginId === "provider-acp" && resource.providerId === "acp-grok" &&
+          resource.scope.kind === "host" && usage.status === "ok" &&
+          usage.planLabel === "Ultra"
+        ) {
+          const monthly = usage.windows.find((w) => w.label === "Monthly usage");
+          if (monthly && usage.accountEmail && monthly.resetsAt) {
+            const { grok, other } = await host.call(
+              "readGrokUsage",
+              { accountEmail: usage.accountEmail, resetsAt: monthly.resetsAt },
+              { hostId: resource.scope.hostId, timeoutMs: 12_000 },
+            );
+            usage.windows = usage.windows.flatMap((w) => w === monthly ? [
+              { ...w, id: "grok-models", label: "Grok Models", usedPercent: Math.round(grok) },
+              { ...w, id: "other-models", label: "Other Models", usedPercent: Math.round(other) },
+            ] : [w]);
+          }
+        }
         if (
           value.usage.status === "error" &&
           (pluginId !== bb.pluginId ||
